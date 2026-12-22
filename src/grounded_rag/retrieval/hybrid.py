@@ -40,12 +40,16 @@ class HybridRetriever:
         vector_store: VectorStore,
         registry: Registry,
         cfg: Settings,
+        rerank_text_field: str = "embed_text",
     ) -> None:
         self.embedder = embedder
         self.reranker = reranker
         self.vs = vector_store
         self.registry = registry
         self.cfg = cfg
+        # Which chunk field feeds the reranker. The eval's no-header ablation
+        # sets this to "text" together with headerless embeddings.
+        self.rerank_text_field = rerank_text_field
 
     # ── ranking ─────────────────────────────────────────────
     def ranked_ids(
@@ -99,7 +103,10 @@ class HybridRetriever:
                 conn.close()
             by_id = {c.chunk_id: c for c in chunks}
             ordered_pool = [cid for cid in pool if cid in by_id]
-            scores = self.reranker.score(question, [by_id[cid].embed_text for cid in ordered_pool])
+            scores = self.reranker.score(
+                question,
+                [getattr(by_id[cid], self.rerank_text_field) for cid in ordered_pool],
+            )
             score_by_id = dict(zip(ordered_pool, scores, strict=True))
             ranked = sorted(ordered_pool, key=lambda cid: (-score_by_id[cid], cid))
             return ranked, score_by_id
