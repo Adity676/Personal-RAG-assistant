@@ -1,0 +1,13 @@
+{
+  "n_questions": 22,
+  "n_negative": 10,
+  "refusal_accuracy": 1.0,
+  "false_refusal_rate": 0.0,
+  "citation_support_rate": 0.0,
+  "uncited_sentence_rate": 1.0,
+  "invalid_citations": 0,
+  "latency_p50_ms": 24713.53585900033,
+  "latency_p95_ms": 66360.73939000016,
+  "faithfulness": null,
+  "faithfulness_n": 0
+}

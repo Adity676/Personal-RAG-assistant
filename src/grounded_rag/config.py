@@ -39,6 +39,7 @@ class Settings(BaseSettings):
     llm_timeout_s: int = 60
     llm_temperature: float = 0.1
     llm_context: int = 8192
+    llm_max_tokens: int = 512
 
     # ── Chunking ──────────────────────────────────────────────
     chunk_tokens: int = 400

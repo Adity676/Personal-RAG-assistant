@@ -63,7 +63,12 @@ class RAGService:
     def _generate(self, messages: list[dict[str, str]]) -> tuple[str, str]:
         if self._complete_fn is not None:
             return self._complete_fn(messages)
-        return complete_detailed(self.router, messages, temperature=self.cfg.llm_temperature)
+        return complete_detailed(
+            self.router,
+            messages,
+            temperature=self.cfg.llm_temperature,
+            max_tokens=self.cfg.llm_max_tokens,
+        )
 
     def _generate_stream(self, messages: list[dict[str, str]]) -> Iterator[str]:
         if self._stream_fn is not None:
@@ -72,7 +77,12 @@ class RAGService:
             text, _provider = self._complete_fn(messages)
             yield text
         else:
-            yield from stream_complete(self.router, messages, temperature=self.cfg.llm_temperature)
+            yield from stream_complete(
+                self.router,
+                messages,
+                temperature=self.cfg.llm_temperature,
+                max_tokens=self.cfg.llm_max_tokens,
+            )
 
     def _citations(self, ctx: list[RetrievedChunk]) -> list[Citation]:
         return [

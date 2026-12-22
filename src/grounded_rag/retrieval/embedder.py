@@ -132,9 +132,7 @@ class Embedder:
             # text (every chunk starts with "Document:") and embeddings collapse
             # into hub-like near-duplicates. (The chunker uses the no-specials
             # offset encoding separately.)
-            encs = [
-                self._tokenizer._tok.encode(prefix + t, add_special_tokens=True) for t in batch
-            ]
+            encs = [self._tokenizer._tok.encode(prefix + t, add_special_tokens=True) for t in batch]
             max_len = min(max((len(e.ids) for e in encs), default=0), self.max_length)
             if max_len == 0:
                 parts.append(np.zeros((len(batch), self.dim), dtype=np.float32))

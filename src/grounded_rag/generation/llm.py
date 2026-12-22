@@ -53,27 +53,50 @@ def _provider_of(resp: Any) -> str:
     return str(hidden.get("model", "unknown"))
 
 
-def complete(router: Any, messages: list[dict[str, str]], temperature: float = 0.1) -> str:
+def complete(
+    router: Any,
+    messages: list[dict[str, str]],
+    temperature: float = 0.1,
+    max_tokens: int | None = None,
+) -> str:
     """One non-streaming completion; returns the answer text."""
-    resp = router.completion(model="rag-llm", messages=messages, temperature=temperature)
+    kwargs: dict[str, Any] = {"model": "rag-llm", "messages": messages, "temperature": temperature}
+    if max_tokens:
+        kwargs["max_tokens"] = max_tokens
+    resp = router.completion(**kwargs)
     return _message_text(resp)
 
 
 def complete_detailed(
-    router: Any, messages: list[dict[str, str]], temperature: float = 0.1
+    router: Any,
+    messages: list[dict[str, str]],
+    temperature: float = 0.1,
+    max_tokens: int | None = None,
 ) -> tuple[str, str]:
     """Like :func:`complete` but also returns the model that actually answered."""
-    resp = router.completion(model="rag-llm", messages=messages, temperature=temperature)
+    kwargs: dict[str, Any] = {"model": "rag-llm", "messages": messages, "temperature": temperature}
+    if max_tokens:
+        kwargs["max_tokens"] = max_tokens
+    resp = router.completion(**kwargs)
     return _message_text(resp), _provider_of(resp)
 
 
 def stream_complete(
-    router: Any, messages: list[dict[str, str]], temperature: float = 0.1
+    router: Any,
+    messages: list[dict[str, str]],
+    temperature: float = 0.1,
+    max_tokens: int | None = None,
 ) -> Iterator[str]:
     """Yield answer deltas as they arrive (used by the SSE endpoint)."""
-    resp = router.completion(
-        model="rag-llm", messages=messages, temperature=temperature, stream=True
-    )
+    kwargs: dict[str, Any] = {
+        "model": "rag-llm",
+        "messages": messages,
+        "temperature": temperature,
+        "stream": True,
+    }
+    if max_tokens:
+        kwargs["max_tokens"] = max_tokens
+    resp = router.completion(**kwargs)
     for chunk in resp:
         try:
             delta = chunk.choices[0].delta.content

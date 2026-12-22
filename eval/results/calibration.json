@@ -1,0 +1,11 @@
+{
+  "min_relevance": -0.11090275086462498,
+  "citation_support_threshold": 0.6147880554199219,
+  "pos_top_min": -0.8798686861991882,
+  "pos_top_p10": 1.4070605039596558,
+  "neg_top_max": 3.335906505584717,
+  "neg_top_p90": -8.552397727966309,
+  "n_pos": 38,
+  "n_neg": 30,
+  "n_cit_samples": 96
+}

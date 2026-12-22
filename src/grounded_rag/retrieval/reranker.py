@@ -85,10 +85,7 @@ class Reranker:
             # Pair encodings carry real segment ids (0 = query, 1 = passage);
             # feeding all-zero type ids corrupts cross-encoder scoring.
             type_ids = np.array(
-                [
-                    e.type_ids[:max_len] + [0] * (max_len - len(e.type_ids[:max_len]))
-                    for e in encs
-                ],
+                [e.type_ids[:max_len] + [0] * (max_len - len(e.type_ids[:max_len])) for e in encs],
                 dtype=np.int64,
             )
             feed = {"input_ids": input_ids, "attention_mask": attn, "token_type_ids": type_ids}

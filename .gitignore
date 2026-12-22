@@ -15,6 +15,7 @@ htmlcov/
 venv/
 
 # Data
+data/raw/*.pdf
 data/app.db
 data/app.db-wal
 data/app.db-shm
