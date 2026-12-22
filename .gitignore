@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+.ipynb_checkpoints/
+
+# Environment / secrets
+.env
+.venv/
+venv/
+
+# Data
+data/app.db
+data/app.db-wal
+data/app.db-shm
+data/chroma/
+qdrant_storage/
+.qdrant/
+
+# Model caches (large)
+hf_cache/
+models/
+
+# Editors / OS
+.DS_Store
+.idea/
+.vscode/
+
+# Build
+dist/
+build/
+*.log

@@ -1,0 +1,90 @@
+[project]
+name = "grounded-rag"
+version = "2.0.0"
+description = "Hybrid-search RAG over PDFs with reranking, verified citations, and a measured evaluation suite"
+readme = "README.md"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "fastapi>=0.115",
+    "httpx>=0.27",
+    "litellm>=1.60",
+    "prometheus-client>=0.20",
+    "prometheus-fastapi-instrumentator>=7.0",
+    "pydantic>=2.9",
+    "pydantic-settings>=2.5",
+    "pymupdf>=1.25",
+    "pymupdf4llm>=0.0.17",
+    "python-multipart>=0.0.18",
+    "qdrant-client>=1.12",
+    "structlog>=24.4",
+    "uvicorn[standard]>=0.32",
+    # ONNX runtime is the default CPU inference backend for embedding + reranking.
+    "onnxruntime>=1.17",
+    "tokenizers>=0.19",
+    "huggingface-hub>=0.24",
+]
+
+[project.optional-dependencies]
+# Torch backend for the embedder/reranker (set EMBED_BACKEND=torch / RERANK_BACKEND=torch).
+torch = ["torch>=2.4", "sentence-transformers>=3.4"]
+# Streamlit chat UI.
+ui = ["streamlit>=1.40"]
+# Optional cross-check metrics (pip install ragas) — not required for the suite.
+eval = ["ragas>=0.2"]
+
+[dependency-groups]
+dev = ["mypy>=1.13", "pytest>=8.3", "ruff>=0.8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/grounded_rag"]
+
+# The default PyPI torch wheel on Linux drags in several GB of CUDA libraries.
+# Only used when the `torch` extra is installed.
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform != 'darwin'" }]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "W"]
+ignore = ["B008", "E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["B", "E"]
+
+[tool.ruff.format]
+quote-style = "double"
+
+[tool.mypy]
+python_version = "3.12"
+warn_unused_ignores = false
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+check_untyped_defs = true
+ignore_missing_imports = true
+warn_return_any = false
+
+# Keep the strict typing requirement on the application core.
+[[tool.mypy.overrides]]
+module = "grounded_rag.*"
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+markers = [
+    "slow: marks tests as slow (exclude from the default CI run)",
+]
+addopts = "-q"
