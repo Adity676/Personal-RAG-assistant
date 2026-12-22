@@ -127,8 +127,13 @@ class Embedder:
         # activation memory and gets the process OOM-killed on small machines.
         for start in range(0, len(texts), self.batch_size):
             batch = texts[start : start + self.batch_size]
+            # add_special_tokens=True is ESSENTIAL: bge pooling reads the [CLS] vector
+            # (out[:, 0]); without specials position 0 is the first wordpiece of the
+            # text (every chunk starts with "Document:") and embeddings collapse
+            # into hub-like near-duplicates. (The chunker uses the no-specials
+            # offset encoding separately.)
             encs = [
-                self._tokenizer._tok.encode(prefix + t, add_special_tokens=False) for t in batch
+                self._tokenizer._tok.encode(prefix + t, add_special_tokens=True) for t in batch
             ]
             max_len = min(max((len(e.ids) for e in encs), default=0), self.max_length)
             if max_len == 0:

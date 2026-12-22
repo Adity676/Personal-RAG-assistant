@@ -136,6 +136,24 @@ def main() -> int:
     ordered = _stratified(by_doc, args.seed)
     print(f"corpus chunks={len(chunks)} docs={len(by_doc)}")
 
+    # Gold expansion: overlapping windows of the same section can all contain
+    # the answer, so gold = every chunk from the source chunk's section(s).
+    by_section: dict[tuple[str, str], list[str]] = {}
+    chunk_by_id = {c.chunk_id: c for c in chunks}
+    for c in chunks:
+        by_section.setdefault((c.doc_id, c.section_path), []).append(c.chunk_id)
+
+    def expand_gold(ids: list[str]) -> list[str]:
+        out: list[str] = []
+        for gid in ids:
+            src = chunk_by_id.get(gid)
+            if src is None:
+                continue
+            for cid in by_section.get((src.doc_id, src.section_path), [gid]):
+                if cid not in out:
+                    out.append(cid)
+        return out
+
     router = make_router(cfg)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     seen_q: set[str] = set()
@@ -148,6 +166,8 @@ def main() -> int:
             if key in seen_q:
                 return
             seen_q.add(key)
+            if not rec["should_refuse"]:
+                rec["gold_chunk_ids"] = expand_gold(rec["gold_chunk_ids"])
             fh.write(json.dumps(rec) + "\n")
             fh.flush()
             written[kind] += 1

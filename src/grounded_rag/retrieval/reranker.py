@@ -64,7 +64,9 @@ class Reranker:
         scores: list[float] = []
         for start in range(0, len(texts), self.batch_size):
             batch = texts[start : start + self.batch_size]
-            encs = [self._tokenizer._tok.encode(query, t, add_special_tokens=False) for t in batch]
+            # Cross-encoders are trained with [CLS] query [SEP] passage [SEP];
+            # omitting special tokens measurably degrades relevance scores.
+            encs = [self._tokenizer._tok.encode(query, t, add_special_tokens=True) for t in batch]
             max_len = min(max((len(e.ids) for e in encs), default=0), 512)
             if max_len == 0:
                 scores.extend(0.0 for _ in batch)
@@ -80,7 +82,15 @@ class Reranker:
                 ],
                 dtype=np.int64,
             )
-            type_ids = np.zeros_like(input_ids)
+            # Pair encodings carry real segment ids (0 = query, 1 = passage);
+            # feeding all-zero type ids corrupts cross-encoder scoring.
+            type_ids = np.array(
+                [
+                    e.type_ids[:max_len] + [0] * (max_len - len(e.type_ids[:max_len]))
+                    for e in encs
+                ],
+                dtype=np.int64,
+            )
             feed = {"input_ids": input_ids, "attention_mask": attn, "token_type_ids": type_ids}
             feed = {k: v for k, v in feed.items() if k in names}
             out = self._sess.run(None, feed)[0]
