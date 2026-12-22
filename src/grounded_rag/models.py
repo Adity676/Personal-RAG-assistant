@@ -11,6 +11,9 @@ class Section(BaseModel):
     section_path: str  # "Chapter 2 > Warranty > Exclusions"
     page: int  # first page of the section
     text: str
+    # Per-character page marks (char_offset, page) within `text`, used by the chunker to
+    # assign the correct page to each window. Excluded from serialization.
+    page_marks: list[tuple[int, int]] = Field(default_factory=list, exclude=True)
 
 
 class Chunk(BaseModel):
