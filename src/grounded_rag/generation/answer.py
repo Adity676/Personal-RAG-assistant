@@ -76,6 +76,26 @@ class RAGService:
         checks = verify(raw, ctx, self.reranker, self.cfg.citation_support_threshold)
         t["verify_ms"] = (time.perf_counter() - t2) * 1000
 
+        if raw.strip().startswith("I could not find"):
+            # The LLM itself refused (gate passed but sources lack the answer):
+            # surface the same semantics as a gate refusal.
+            logger.info(
+                "rag_refused_by_llm",
+                question_hash=question_hash(question),
+                top_score=top_score,
+                provider=provider,
+                mode=mode,
+                latency_ms=t,
+            )
+            return AnswerResult(
+                question=question,
+                answer=REFUSAL,
+                refused=True,
+                citations=[],
+                checks=checks,
+                latency_ms=t,
+            )
+
         citations = [
             Citation(
                 index=i,
