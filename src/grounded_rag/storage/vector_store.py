@@ -67,6 +67,8 @@ class VectorStore:
         self.client.upsert(self.collection, points=points)
 
     def dense_search(self, vector: list[float], k: int) -> list[tuple[str, float]]:
+        if not self.client.collection_exists(self.collection):
+            return []
         res = self.client.query_points(
             collection_name=self.collection, query=vector, limit=k, with_payload=True
         ).points
@@ -78,6 +80,8 @@ class VectorStore:
         return out
 
     def count(self) -> int:
+        if not self.client.collection_exists(self.collection):
+            return 0
         return int(self.client.count(self.collection).count)
 
     def delete_document(self, doc_id: str) -> None:

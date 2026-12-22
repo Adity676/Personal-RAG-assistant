@@ -82,9 +82,11 @@ def build_sections(pages: list[tuple[int, str]], doc_id: str, doc_name: str) -> 
                     stack.pop()
                 stack.append((level, title))
                 buf, buf_page = [], page_no
-                buf.append(line)
+                # Keep the (cleaned) heading as the first line of the section text so
+                # chunks read standalone; the raw "## **Title**" line would leak markup.
+                buf.append(title)
                 marks.append((offset, page_no))
-                offset += len(line) + 1
+                offset += len(title) + 1
             else:
                 if buf_page is None:
                     buf_page = page_no
