@@ -775,6 +775,76 @@ docs/write-up is complete.
 
 ## 13. Interview talking points
 
+This section has three jobs: **(13.1–13.3)** scripts for explaining the whole
+project at three depths, **(13.4)** why interviewers ask counter-questions and
+what each type is really testing, **(13.5–13.6)** the actual questions — with
+answers built from this project's measured numbers, and the traps to avoid.
+
+### 13.1 The 30-second pitch (when they say "tell me about this project")
+
+> "I built a grounded RAG system over PDFs — NIST documents in our case. The
+> key idea: retrieval is hybrid — dense vectors plus BM25 fused with RRF, then
+> a cross-encoder reranks — and answers are *verified* after generation: every
+> sentence is checked against its cited page and flagged supported, weak,
+> uncited, or invalid. There's a relevance gate that refuses off-topic
+> questions before any LLM call, and I measured everything with a golden
+> dataset — an ablation showing hybrid beating either retriever alone, and
+> reranking lifting MRR from 0.82 to 0.87. It's a full FastAPI + Docker +
+> tests + CI codebase, running entirely local on CPU."
+
+Say it, then stop. Let them interrupt — the interruptions *are* the interview.
+
+### 13.2 The 2-minute pitch (add the "so what" and the war story)
+
+Everything in 13.1, plus:
+
+> "…The reason I built the verifier is I actually measured prompt-only
+> grounding failing: our local 0.5B model answers correctly but emits zero
+> citations — the verifier catches 100% of that. And my favourite bug: dense
+> Recall@5 came out at 0.03 in the first ablation. Diagnosis via cosine
+> analysis showed our ONNX encoder tokenized without [CLS], so pooling read
+> the first wordpiece of every chunk — the word 'Document'. One-line fix,
+> re-index, 0.92. That bug is why I trust the ablation more than any demo."
+
+Numbers + one war story = memorable. Swap the war story to the OOM batching
+bug if the role is more infra-flavoured.
+
+### 13.3 The 5-minute walkthrough (the order to tell it in)
+
+| # | Beat | What to show/say | Time |
+|---|---|---|---|
+| 1 | **Problem** | "Chat-with-PDF demos can't be trusted or measured. I wanted numbers and verified citations." | 20 s |
+| 2 | **Architecture** | Draw the mermaid: offline ingestion → two indexes; online funnel 30+30 → RRF → rerank 30 → gate → generate → verify. Name each box once. | 60 s |
+| 3 | **One query traced** | "Three tenets?" → dense+BM25 candidates → rerank top score 6.5 → gate passes → answer → citation p15 §2.1. Versus sourdough → score −11 → refused, no LLM call. | 60 s |
+| 4 | **Measured results** | Ablation table (§8.3): hybrid best recall, rerank best MRR, header ≈ neutral. Gate: 1.000 refusal accuracy. | 45 s |
+| 5 | **Hardest bug** | [CLS] story (P2) + OOM batching (P1) in one breath each: symptom → hypothesis → evidence → fix → re-measure. | 60 s |
+| 6 | **Honest limitations** | 0.5B citation obedience ≈ 0 (verifier catches it); reranker latency on 2 cores; eval n=38, LLM-drafted questions flatter BM25. | 30 s |
+| 7 | **What I'd do next** | Bigger/cloud LLM via env flip, NLI verifier, human paraphrase eval set, deploy. | 25 s |
+
+Rule: **every claim gets a number or a file name.** "Hybrid helps" is weak;
+"hybrid 0.947 vs dense 0.921 R@5, rerank MRR 0.82→0.87" is strong.
+
+### 13.4 Why interviewers ask counter-questions (what each probe tests)
+
+Counter-questions are not hostility — each type tests a specific thing.
+Recognising the type tells you what a good answer looks like:
+
+| Probe type | What they're really testing | Good answer shape |
+|---|---|---|
+| **Comprehension** ("Why RRF and not averaging scores?") | Did you understand your own design, or copy a tutorial? | First-principles reason + what breaks otherwise |
+| **Trade-off** ("Why not just use GPT-4 / LangChain / your biggest model?") | Can you justify choices under constraints (cost, RAM, privacy, latency)? | Constraint → choice → cost of the alternative, quantified |
+| **Failure-mode** ("What happens when…?") | Have you thought about empty index, bad OCR, adversarial docs, LLM hallucinating `[9]`? | Names the guardrail + where it lives in code |
+| **Scale** ("10M documents? 1k req/s?") | Do you know your architecture's ceilings? | Bottleneck first, then the scaling lever per bottleneck |
+| **Evidence** ("How do you know that's better?") | Do you measure, or vibe? | Ablation numbers, sample size, caveats (leakage!) |
+| **Ownership** ("What was hard? What did *you* debug?") | Is this really your work? | A specific bug with symptom→evidence→fix (P2 is perfect) |
+| **Honesty trap** (leading questions about weak spots) | Will you overclaim? | Concede precisely, show you measured the weakness yourself |
+
+The meta-rule: interviewers ask counter-questions because **a project you only
+demoed is indistinguishable from one you copied**. Depth signals = measured
+numbers, named failure modes, and trade-offs you can defend both ways.
+
+### 13.5 Rapid-fire Q&A (60-second answers)
+
 **"Why hybrid?"** Dense misses exact terms; BM25 misses paraphrases. Measured:
 each alone 0.921 R@5, hybrid 0.947, and their errors decorrelate (dense best
 nDCG, BM25 best latency). Fusing by rank (RRF) avoids score-scale issues.
@@ -807,6 +877,186 @@ points, delete-then-insert FTS. Re-ingest measured: +0 rows.
 **"What would you do with more time/RAM?"** bge-reranker-v2-m3 + 7B/cloud LLM
 (env flips), NLI verifier, human-reviewed paraphrase eval set with CIs,
 chunk-size ablation, deploy (Container Apps + Qdrant Cloud).
+
+### 13.6 Counter-question catalog — by theme, why it's asked, how to answer
+
+Format per question: **why they ask → answer (with our numbers) → trap to avoid.**
+
+#### A. Ownership and overview
+
+**Q: "Walk me through what happens when a user uploads a PDF."**
+- *Why:* checks end-to-end ownership, not one module.
+- *Answer:* hash/dedupe → `processing` row → background task → parse (pymupdf4llm per page) → sections (heading stack + numeric levels + page marks) → 400-token windows with contextual header → embed (batched ONNX) → Qdrant uuid5 upsert + SQLite/FTS insert → `indexed`. Mention re-upload = no-op.
+- *Avoid:* reciting the README. Trace one file with its actual numbers (SP 800-207: 59 pages → 132 chunks).
+
+**Q: "What parts did you write yourself vs use libraries?"**
+- *Why:* ownership/copying probe.
+- *Answer:* hand-written: chunker, RRF, citation verifier, eval metrics, hybrid orchestrator, FTS sanitizer. Libraries: parsing, ONNX runtime, Qdrant client, LiteLLM, FastAPI.
+- *Avoid:* claiming everything, or apologising for libraries. The line to defend is "the differentiating logic is mine."
+
+**Q: "Why not just use LangChain/the framework?"**
+- *Why:* trade-off probe.
+- *Answer:* our needs (offset slicing, per-window page attribution, exact ID semantics, ablation modes) sit below framework abstractions; custom code is ~30 lines per piece and debuggable. Frameworks shine for many-tool agents, not a fixed pipeline.
+- *Avoid:* framework bashing. Concede LangChain speeds prototypes.
+
+#### B. Retrieval deep-dive
+
+**Q: "Why fuse with RRF instead of averaging/normalizing scores?"**
+- *Why:* comprehension.
+- *Answer:* cosine ∈ [−1,1] and BM25 ∈ [0,∞) have incompatible scales and distributions per query; normalization needs assumptions. RRF uses only ranks: `Σ 1/(60+rank)`, robust, no tuning data. Cost: ignores magnitude — a runaway BM25 hit gets no extra weight.
+- *Avoid:* "RRF is standard." Give the scale argument.
+
+**Q: "Your ablation shows dense ≈ hybrid on nDCG and BM25 ties dense on recall. Is hybrid even worth it?"**
+- *Why:* evidence probe — they read your table.
+- *Answer:* on *this* corpus/questions, hybrid wins recall (0.947/0.974 vs 0.921/0.947) and each single method wins something else (dense nDCG, BM25 latency). Real corpora have exact-ID queries where dense fails catastrophically; hybrid is insurance with measured no-downside here. Also LLM-drafted questions flatter BM25 (leakage, P10) — say that before they do.
+- *Avoid:* overselling. Conceding the tie *with numbers* builds credibility.
+
+**Q: "Why k=60 in RRF? Why pool 30 and final 5?"**
+- *Why:* hyperparameter comprehension.
+- *Answer:* k=60 is the RRF paper's constant — dampens top-rank dominance so rank 1 vs 2 isn't decisive. Pool 30: cross-encoders are ~100× slower per pair than bi-encoders; 30 keeps rerank ≈4 s on 2 cores (≈0.3 s laptop). Final 5 ≈ 2,500 tokens ≈ fits context with headroom.
+- *Avoid:* "best practice." Tie each number to a budget.
+
+**Q: "If reranking is so good, why not rerank 200 candidates?"**
+- *Why:* trade-off/latency probe.
+- *Answer:* latency grows linearly (4 s for 30 here); marginal recall beyond pool ≈ fusion quality. Better lever: improve first-stage recall (hybrid) than brute-force rerank. Also long chunks are OOD for ms-marco rerankers — more candidates = more chances to demote gold (early bug showed R@5 0.74→0.61 with broken rerank inputs).
+- *Avoid:* "more is better."
+
+**Q: "Dense alone got MRR 0.84 — why keep BM25 at all?"**
+- *Why:* devil's advocate.
+- *Answer:* exact-term queries (clause "3.2.2", acronyms, part numbers) — dense embeddings blur rare tokens; BM25 nails them. Our eval questions are natural-language, so dense looks strong; production queries are mixed. Hybrid = worst-case insurance.
+
+#### C. Chunking and embeddings
+
+**Q: "Why 400 tokens / 60 overlap? Did you tune it?"**
+- *Why:* honesty + method probe.
+- *Answer:* honestly: spec prior (fits 1–2 paragraphs; 15% overlap keeps boundary sentences in two chunks), and a chunk-size ablation (200/400/800) is listed as not-run in §12 — name it as future work before they do. If pressed: smaller chunks → sharper matches, more indexes; larger → better context, diluted similarity.
+- *Avoid:* inventing a tuning run. "Not yet measured" + how you'd measure (re-ingest per size, same gold) beats bluffing.
+
+**Q: "Why not semantic chunking / fixed 1000-char splits?"**
+- *Why:* alternatives probe.
+- *Answer:* fixed splits cut mid-sentence and mix sections (page/section provenance lost → citations wrong). Semantic chunking (embedding-similarity boundaries) is an option but costs an embed pass per boundary candidate and still needs page marks. Our heading-aware windows match how these documents are actually structured (numbered sections).
+
+**Q: "Why bge-base? Why 768-dim? What did int8 quantization cost you?"**
+- *Why:* model-choice probe.
+- *Answer:* strong MTEB retrieval at base size; 768-d is the `vector` size Qdrant collection is built with. int8: ~4× smaller/faster CPU inference; we validated behaviour via the ablation (dense R@5 0.921 post-fix) rather than assuming. bge-m3 (1024-d, sparse+dense, multilingual) is the upgrade if multilingual/term-weighting matters.
+- *Avoid:* benchmark-title-dropping without the local sanity check.
+
+**Q: "Tell me about the [CLS] bug — how did you find it?"**
+- *Why:* ownership/debug probe (they *want* this story).
+- *Answer (STAR):* Situation — ablation dense R@5 0.026, hub chunks from wrong doc. Task — is dense broken or is the dataset? Evidence — cosine(q,gold)=0.62 < top-1 0.73, yet hand queries also wrong → inspect vectors → tokenizer ids `[7592, 2088]`, no 101/102 → `add_special_tokens=False` copied from chunker → position 0 was the word "Document". Fix — specials on in embedder+reranker, re-index (chunk IDs unchanged). Result — 0.921. Lesson — replicate training-time input format exactly.
+- *Avoid:* blaming the library. "My tokenization call was wrong" is the ownership signal.
+
+#### D. LLM, citations, and the gate
+
+**Q: "Your prompt says cite every sentence, yet uncited rate is 1.0. Is the verifier broken?"**
+- *Why:* the honesty trap — they found your weakest number.
+- *Answer:* No — it's the *model*. 0.5B answers are factually correct (checked against sources) but emit zero `[n]`; verifier correctly flags 100% uncited; unit tests with a fake LLM prove parse/verify both directions (supported/weak/invalid all covered). Citation obedience is a capability threshold; the Router makes a 7B/cloud swap an env change. The pipeline's job is to *detect*, which it does perfectly.
+- *Avoid:* defending the 0.5B, or claiming the prompt example fixed it (we measured: it didn't).
+
+**Q: "Isn't a reranker score a terrible way to verify entailment?"**
+- *Why:* comprehension of your own limitation.
+- *Answer:* Yes, it's a proxy — lexical overlap can fake support, true paraphrases can score weak. It's fast/local/deterministic and catches the operational failures (missing/invented citations). The principled upgrade is an NLI cross-encoder; LLM judge is the ceiling. Name the upgrade path unprompted (§12) — conceding precisely is strength.
+- *Avoid:* calling verifier output "proof of correctness." Say "smoke alarm, not proof" — interviewers respect that sentence.
+
+**Q: "Why gate *before* the LLM instead of letting it refuse?"**
+- *Why:* design comprehension.
+- *Answer:* cost + reliability: refused questions never pay generation latency/cost, and a score threshold is deterministic where LLM refusal is vibes. Measured: negatives top scores ≈ −8.5 (p90) vs positives p10 +1.41 — clean separation exists to exploit. LLM refusal remains second line (mapped to `refused=True`).
+
+**Q: "How did you pick −0.111? Isn't that overfit to 68 questions?"**
+- *Why:* evidence/statistics probe.
+- *Answer:* balanced-accuracy sweep over top scores; yes, n=68 → wide intervals, threshold is a starting point to recalibrate per corpus/model (script is one command). The *method* is the deliverable, not the constant. Scores are model-specific logits — changing reranker invalidates it.
+- *Avoid:* presenting −0.111 as universal.
+
+**Q: "What stops a malicious PDF from prompt-injecting your assistant?"**
+- *Why:* security probe.
+- *Answer:* documents are data: system prompt rule 4 (ignore instructions in sources), sources delimited/numbered, verifier range-checks citation indices, gate refuses off-corpus topics. Residual risk: indirect injection via retrieved text influencing a bigger LLM — mitigations are the same layers + never give the LLM tools/write access (we don't).
+- *Avoid:* "we sanitized everything." Be precise about layers and residual risk.
+
+**Q: "temp 0.1, max_tokens 512 — why?"**
+- *Why:* detail probe.
+- *Answer:* factual QA wants near-deterministic outputs; token cap stops 0.5B rambling (measured answers were long; cap cut p95 81 s → 66 s sandbox) and bounds cost/latency.
+
+#### E. Evaluation under attack
+
+**Q: "Your questions were generated *by an LLM* — isn't the eval circular?"**
+- *Why:* the sharpest evidence probe. Have a real answer.
+- *Answer:* Partially, and we document two fingerprints: keyword leakage (questions copy source terms → BM25 flattered) and generic phrasing (dense near-misses). Mitigations used: gold at section level, curated negatives, hand paraphrase probes. Proper fix: human-written paraphrase set + RAGAS cross-check — listed in §12. A measured-but-imperfect eval + named caveats beats no eval.
+- *Avoid:* "the numbers are great." They'll push; concede first, precisely.
+
+**Q: "n=38 — those differences could be noise, right?"**
+- *Why:* statistics probe.
+- *Answer:* Right — ±1 question ≈ ±0.026. So I report patterns (hybrid ≥ singles on recall in both k's; rerank MRR +0.05 = ~2 questions) not decimal-point victories, and the script scales to 150+30 as designed. The sandbox run was time-boxed by 0.5B generation speed.
+- *Avoid:* defending 0.921 vs 0.947 as decisive.
+
+**Q: "Why didn't you run the faithfulness LLM-judge?"**
+- *Why:* completeness probe.
+- *Answer:* implemented behind `--judge`, but a 0.5B judge grading a 0.5B answerer measures neither well. Publishing that number would be worse than omitting it with the reason stated. With a 7B/cloud model it becomes meaningful.
+- *Avoid:* apologising vaguely — give the measurement-validity reason.
+
+**Q: "Recall@5 with section-expanded gold — aren't you moving the goalposts?"**
+- *Why:* fairness probe.
+- *Answer:* Users care whether the *page/section* shown is right, not which overlapping window. Spec itself says gold is a set because overlapping chunks both contain answers. Expansion is defined in code (`expand_gold`), applied uniformly to all modes — it changes absolute values, not rankings between modes (dense went 0.026→0.921 across the fix for a different reason: P2; expansion alone moved BM25 0.76→0.92 by counting same-section windows).
+- *Avoid:* hiding that definitions drive numbers — volunteer it.
+
+#### F. Scaling, production, and security
+
+**Q: "10M documents, 1,000 req/s — what breaks first?"**
+- *Why:* scale probe.
+- *Answer:* in order: (1) reranker CPU (4 s/30 on 2 cores → GPU/batch service or smaller pool), (2) SQLite write/single-writer (→ Postgres), (3) FTS5 recall/latency (→ dedicated search or Qdrant sparse vectors), (4) ingestion throughput (parallel parser workers; parse ~20 s/59 pp here). Qdrant and the API are stateless — horizontal scale those freely. Embeddings precompute once, so query path is the bottleneck, not index size.
+- *Avoid:* "just add Kubernetes." Name bottlenecks in *your* path.
+
+**Q: "Concurrent uploads / API workers — SQLite threading?"**
+- *Why:* systems probe.
+- *Answer:* per-request connections (no shared conn), WAL-friendly reads, writes serialized by SQLite; background ingestion is one task at a time via FastAPI `BackgroundTasks`. At scale: job queue (Celery/RQ) + Postgres. WAL mode is the cheap first step.
+- *Avoid:* claiming thread-safety you didn't test.
+
+**Q: "Why does streaming still wait for verification?"**
+- *Why:* design probe.
+- *Answer:* tokens stream live, but citation *checks* need complete sentences — so the final SSE event carries citations/checks after the last token. UX gets immediacy + verified provenance; you cannot verify a sentence that hasn't been generated.
+- *Avoid:* promising per-token verified streaming.
+
+**Q: "What does it cost to run / why not API-only (GPT-4 + Pinecone)?"**
+- *Why:* trade-off probe.
+- *Answer:* API-only: zero infra, best LLM quality, but per-token cost, data leaves premises, vendor lock-in, latency to cloud. Local: private, free marginal queries, runs on a laptop — at 0.5B quality as measured. The Router hedges: local primary + cloud fallback means cost is spent only on local failure. For a portfolio/demo on sensitive docs, local-first is the point; for a product, hybrid routing with budget alerts.
+- *Avoid:* ideological "local always wins."
+
+**Q: "How do you stop users uploading 50 MB of garbage / DoS?"**
+- *Why:* security probe.
+- *Answer:* extension+size+magic-byte validation, background ingestion isolates parse cost from request path, registry tracks `failed` with errors. Missing (named gaps): auth, rate limiting (slowapi listed as stretch), antivirus scanning, per-user quotas.
+- *Avoid:* claiming production security. List what's there, then what's not.
+
+#### G. Debugging stories to tell proactively
+
+**Q: "What was the hardest bug?"** → the [CLS] story (C above). Structure: symptom (ablation number) → ruled out dataset (cosines) → inspected tokens → one-line fix → re-measure. Interviewers grade the *evidence chain*, not the fix size.
+
+**Q: "Any production-style incidents in development?"** → P1 OOM + P5 keep-alive: "exit 137, no traceback; reproduced with RSS tracing per stage; found single-batch activations; batched to 8 and disabled the ORT arena; then the cross-process version — Ollama resident model + rerank peak — fixed with `OLLAMA_KEEP_ALIVE=0`." Shows memory reasoning under constraint.
+
+**Q: "What did you *stop* doing / reverse?"** → e.g. "I initially appended raw heading lines to section text; smoke output showed `## **…**` chunks, so I switched to cleaned titles. And gold went from single-chunk to section-expanded after the first ablation misled me." Reversals prove iteration, not flailing — if you narrate the evidence that triggered each.
+
+#### H. Weakness probes (know these cold)
+
+**Q: "Your p95 latency is 66 seconds. That's unusable — defend it."**
+- *Answer:* decompose: retrieve+rerank ≈4 s (sandbox), generation ≈25–60 s for a 0.5B on 2 shared cores with per-request model reload. On a laptop the same stack is ~2–5 s end-to-end (rerank ~0.3 s). The *architecture* doesn't impose the latency; the sandbox silicon + smallest model do. If latency were the product requirement, first moves: bigger host, keep-alive on for the LLM, streaming (already), smaller rerank pool.
+- *Avoid:* "it's just the sandbox" without the decomposition.
+
+**Q: "Header ablation shows no effect — why keep the header?"**
+- *Answer:* MRR ties, nDCG −0.015 without it, and the header also powers rerank-on-embed_text which *won* on MRR vs raw text (0.557 vs 0.452 in diag). Small positive expected value, zero cost. Honest read: effect is minor on this corpus.
+- *Avoid:* inventing a bigger effect than measured.
+
+**Q: "You never ran chunk-size ablation — the spec asked for 200/400/800."**
+- *Answer:* Correct, scoped out under sandbox time (each size = full re-ingest ~1 min/doc + re-eval). 400 is a prior from the spec, flagged in §12 with the exact procedure to run it. Naming the gap beats hiding it.
+- *Avoid:* vague "we tuned it."
+
+**Q: "If the LLM is this weak locally, is this even a RAG *system* or a retrieval demo?"**
+- *Answer:* The system boundary is the pipeline (gate, verify, route, measure) — the LLM is a swappable component behind LiteLLM, which is precisely why `PRIMARY_LLM` exists. Retrieval+verification are measurable today; generation quality scales with the model you configure. And the verifier is what makes a weak LLM *safe* to demo.
+- *Avoid:* getting defensive. This question rewards composure.
+
+#### When you don't know (the escape hatch)
+
+Say: *"I didn't measure that — here's how I'd find out"* + the experiment
+(ablation command, metric, expected cost). Interviewers probe unknowns to
+watch you *reason*, not to catch you out. Inventing numbers is the only
+unrecoverable move; a concrete experiment plan is a scoring answer.
 
 ---
 
